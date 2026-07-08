@@ -1,0 +1,64 @@
+// Prisma schema for the Weather Activity Ranking Service.
+//
+// Design notes:
+//  * `City` is the deduplicated catalogue of locations we track. Uniqueness is
+//    enforced on `normalizedName` (lower-cased, whitespace-collapsed user input)
+//    so that "Paris", "  paris " and "PARIS" all map to a single row.
+//  * `WeatherForecast` stores one row per (city, calendar day). The
+//    `@@unique([cityId, date])` constraint makes refreshes idempotent (upsert)
+//    and prevents duplicate day rows.
+//  * `updatedAt` on `WeatherForecast` is the freshness signal that drives the
+//    caching / refresh strategy (see WeatherService).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model City {
+  id             Int      @id @default(autoincrement())
+  /// Canonical, human-readable name returned by the geocoding API.
+  name           String
+  /// Deduplication key derived from user input (lower-cased, trimmed).
+  normalizedName String   @unique
+  country        String?
+  countryCode    String?
+  admin1         String?
+  latitude       Float
+  longitude      Float
+  timezone       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  forecasts WeatherForecast[]
+
+  @@map("cities")
+}
+
+model WeatherForecast {
+  id     Int  @id @default(autoincrement())
+  cityId Int
+  city   City @relation(fields: [cityId], references: [id], onDelete: Cascade)
+
+  /// Calendar day the forecast applies to (stored as a DATE, no time component).
+  date DateTime @db.Date
+
+  temperatureMax   Float
+  temperatureMin   Float
+  temperatureMean  Float
+  precipitationSum Float
+  snowfallSum      Float
+  windSpeedMax     Float
+  weatherCode      Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cityId, date])
+  @@index([cityId])
+  @@map("weather_forecasts")
+}

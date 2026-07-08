@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: weather_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: weather
+    # Postgres is only consumed by the `app` service over the internal Compose
+    # network (host `postgres`), so it is intentionally NOT published to the
+    # host. This keeps `docker compose up --build` conflict-free on machines
+    # that already run a local Postgres on 5432. To inspect the DB from the
+    # host, either uncomment the mapping below (pick a free host port) or run
+    # `docker compose exec postgres psql -U postgres -d weather`.
+    # ports:
+    #   - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d weather']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+    container_name: weather_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: '4000'
+      LOG_LEVEL: info
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/weather?schema=public
+      WEATHER_CACHE_TTL_HOURS: '6'
+      REFRESH_CRON: '0 */6 * * *'
+      ENABLE_REFRESH_JOB: 'true'
+      FORECAST_DAYS: '7'
+    ports:
+      - '4000:4000'
+
+volumes:
+  pgdata:
